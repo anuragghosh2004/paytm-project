@@ -1,0 +1,80 @@
+point 1:
+
+const users = await User.find({
+    $or: [{
+        firstName: {
+            "$regex": filter
+        }
+    }, {
+        lastName: {
+            "$regex": filter
+        }
+    }]
+})
+
+$or → MongoDB operator: match documents where either condition is true.
+
+"$regex": filter → Performs a pattern match (regular expression) on the field.
+
+Example: If filter = "Jo", it will match John, Jones, Major.
+
+The query means:
+
+Find all users where firstName contains filter OR lastName contains filter.
+
+⚠️ Note: Without "i" flag in regex, it will be case-sensitive.
+If you want case-insensitive search:
+
+"$regex": filter, "$options": "i"
+
+point 2:const accountSchema = new mongoose.Schema({
+    userId: {
+        type: mongoose.Schema.Types.ObjectId, // Reference to User model
+        ref: 'User',
+        required: true
+    },
+    balance: {
+        type: Number,
+        required: true
+    }
+});
+
+
+transaction:router.post("/transfer", authMiddleware, async (req, res) => {
+    const session = await mongoose.startSession();
+
+    session.startTransaction();
+    const { amount, to } = req.body;
+
+    // Fetch the accounts within the transaction
+    const account = await Account.findOne({ userId: req.userId }).session(session);
+
+    if (!account || account.balance < amount) {
+        await session.abortTransaction();
+        return res.status(400).json({
+            message: "Insufficient balance"
+        });
+    }
+
+    const toAccount = await Account.findOne({ userId: to }).session(session);
+
+    if (!toAccount) {
+        await session.abortTransaction();
+        return res.status(400).json({
+            message: "Invalid account"
+        });
+    }
+
+    // Perform the transfer
+    await Account.updateOne({ userId: req.userId }, { $inc: { balance: -amount } }).session(session);
+    await Account.updateOne({ userId: to }, { $inc: { balance: amount } }).session(session);
+
+    // Commit the transaction
+    await session.commitTransaction();
+
+    res.json({
+        message: "Transfer successful"
+    });
+});
+
+module.exports = router;
